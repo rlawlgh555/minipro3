@@ -1,0 +1,32 @@
+#!/bin/bash
+# WEB/WAS 초기 설정 : httpd + php + CodeDeploy Agent
+# 애플리케이션 파일(index.php 등)은 CodePipeline → CodeDeploy가 배포한다.
+dnf install -y httpd php php-mysqlnd ruby wget
+
+# 1) 배포 전 대기 페이지 (ALB 상태 검사 경로 / 응답용)
+cat > /var/www/html/index.php << 'PHP'
+<?php echo "<h1>Mini Project 3</h1><p>CodeDeploy 배포 대기 중 : " . gethostname() . "</p>"; ?>
+PHP
+
+%{ if db_enabled ~}
+# 2) DB 접속 정보 (enable_db = true일 때만 생성, 웹 루트 밖에 둔다)
+mkdir -p /etc/minipro3
+cat > /etc/minipro3/db.ini << 'INI'
+host = "${db_host}"
+name = "${db_name}"
+user = "${db_user}"
+pass = "${db_pass}"
+INI
+chown root:apache /etc/minipro3/db.ini
+chmod 640 /etc/minipro3/db.ini
+%{ endif ~}
+
+systemctl enable --now php-fpm
+systemctl enable --now httpd
+
+# 3) CodeDeploy Agent 설치 (리전별 설치 버킷)
+cd /tmp
+wget https://aws-codedeploy-${region}.s3.${region}.amazonaws.com/latest/install
+chmod +x ./install
+./install auto
+systemctl enable --now codedeploy-agent
